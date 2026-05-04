@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<title>Pet – Schul‑Scanner (All‑in‑One)</title>
+
+<style>
+  body{
+    height:100vh;margin:0;
+    background:linear-gradient(120deg,#1e1e2f,#2e3a59);
+    display:flex;align-items:flex-end;justify-content:flex-end;
+    padding:20px;font-family:system-ui,sans-serif;
+  }
+
+  /* Inline‑Pet */
+  #pet{
+    width:64px; height:64px; cursor:pointer;
+    filter:drop-shadow(0 10px 20px rgba(0,0,0,.4));
+  }
+
+  /* Glasfenster */
+  #chat{
+    display:none; position:fixed; bottom:120px; right:20px;
+    width:360px; height:420px; padding:16px;
+    background:rgba(255,255,255,.15);
+    backdrop-filter:blur(15px);
+    border-radius:16px; border:1px solid rgba(255,255,255,.35);
+    box-shadow:0 8px 30px rgba(0,0,0,.3); color:#fff;
+  }
+
+  textarea, input, button{
+    width:100%; margin-top:8px; padding:8px;
+    border-radius:8px; border:none;
+    background:rgba(255,255,255,.25); color:white; outline:none;
+  }
+  button{ cursor:pointer; }
+  button:hover{ background:rgba(255,255,255,.4); }
+
+  .draggable{ position:absolute; user-select:none; cursor:grab; }
+
+  .subtle{
+    width:32px;height:32px;padding:0; font-size:14px;
+    opacity:.45; background:rgba(255,255,255,.18);
+  }
+  .subtle:hover{ opacity:.8; }
+
+  .tiny{ font-size:12px; opacity:.8; }
+</style>
+</head>
+
+<body>
+
+<!-- ✅ PET-ICON: transparentes PNG direkt im HTML (keine Datei nötig) -->
+<img id="pet" alt="pet"
+  src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB/UlEQVR4Xu2aMU7DUBBFv7iQkEQQRVEiF1AhF0B8Qn0B3oCkJ9ASpQmJQk5y6p7E1m8vOeZ7Y8k0K+3NndmZ3Z4c9mQAAAAAAAAAAAPyGmF8D4h1h6Y4Yk7xq4LQ2xj0tQk5n2k0k6o6lQ7C0r9UQbZ1d1m6o1s0b1x0uI4B7Xz0o8x2b2dQ2u8e8mC8u0h1SxjE9yM9mM8k9Y8+Z8Qm0pQ8w8JmF1m+YVQ2xQeA8r2O5Q9vK7kZk0C6m5FzQm9wB6mOe0Kp0m4CwQk2gV0cGk2r8p2zM6o3e7qzJdV8S4Zr5G7O2LwN5mQ3n3tqEwM0x9Jk0t1Z0S+K3c8q9Qp6m3Qf0Y3oQxJH6V1mE7mC+oZrQ6rDkV8xQ1tQm7s0f5UeQ7tXo8YfVg9O0R0k6+J0qQn7X8Xr7e0bQH8Jt1lC3m6Gm8vYb0a7o1UO8d9pN0r8wQAAAAAAAAAAAPwP+AP6k1gkN2xqTAAAAABJRU5ErkJggg==" />
+
+<div id="chat">
+
+  <!-- Speech-to-Text -->
+  <textarea id="transcript" class="draggable"
+    style="top:8px;left:8px;width:344px;height:56px"
+    placeholder="🎙️ Gesprochener Text erscheint hier"></textarea>
+
+  <button class="draggable" style="top:72px;left:8px;width:344px" onclick="startRec()">🎙️ Aufnahme starten</button>
+  <button class="draggable" style="top:112px;left:8px;width:344px" onclick="stopRec()">⏹️ Stop</button>
+
+  <!-- Manuelles OCR -->
+  <textarea id="ocrText" class="draggable"
+    style="top:156px;left:8px;width:344px;height:70px"
+    placeholder="📸 Screenshot gemacht? Relevanten Text hier einfügen"></textarea>
+  <button class="draggable" style="top:232px;left:8px;width:344px" onclick="useOCR()">📄 Text übernehmen</button>
+
+  <!-- Aufgabe -->
+  <input id="task" class="draggable" style="top:272px;left:8px;width:344px"
+    placeholder="Oder Aufgabe manuell eingeben">
+  <button class="draggable" style="top:312px;left:8px;width:344px" onclick="solve()">🧠 Lösen</button>
+
+  <!-- Ergebnis + Schriftgröße -->
+  <p id="result" class="draggable"
+     style="top:352px;left:8px;width:260px;font-size:16px">
+    Ergebnis
+  </p>
+  <button class="draggable subtle" style="top:352px;right:52px" onclick="fontSmaller()">A−</button>
+  <button class="draggable subtle" style="top:352px;right:12px" onclick="fontBigger()">A+</button>
+
+  <!-- Dezenter Screenshot -->
+  <button class="draggable subtle" title="Capture"
+    style="bottom:8px;right:8px" onclick="makeScreenshot()">⬚</button>
+
+  <p class="tiny" style="position:absolute;bottom:8px;left:10px">
+    Hinweis: Mikrofon erlauben, Audio ggf. laut abspielen.
+  </p>
+</div>
+
+<script>
+/* Pet ein/aus */
+const pet=document.getElementById("pet");
+const chat=document.getElementById("chat");
+pet.onclick=()=>chat.style.display=(chat.style.display==="block"?"none":"block");
+
+/* 🎙️ Speech‑to‑Text */
+let rec=null;
+if('webkitSpeechRecognition' in window){
+  rec=new webkitSpeechRecognition();
+  rec.lang="de-DE"; rec.continuous=true; rec.interimResults=true;
+  rec.onresult=e=>{
+    let t=""; for(let i=e.resultIndex;i<e.results.length;i++) t+=e.results[i][0].transcript;
+    transcript.value=t.trim();
+  };
+}
+function startRec(){ if(rec) rec.start(); }
+function stopRec(){ if(rec) rec.stop(); }
+
+/* OCR manuell */
+function useOCR(){
+  const t=ocrText.value.trim();
+  if(!t){ result.innerText="❌ Kein Text."; return; }
+  task.value=t; solve();
+}
+
+/* 🧠 Schul‑Scanner (Basis) */
+function solve(){
+  const input=(task.value||transcript.value||"").trim();
+  if(!input){ result.innerText="❌ Keine Aufgabe."; return; }
+
+  if(/A\)|B\)|C\)|D\)/i.test(input)){
+    result.innerText="✅ MC erkannt → Kurzmodus möglich (A/B/C/D).";
+    return;
+  }
+  try{
+    const r=eval(input.replace(",","."));
+    result.innerText="✅ Ergebnis: "+r;
+  }catch{
+    result.innerText="✅ Text erfasst – bitte präzisieren.";
+  }
+}
+
+/* Schriftgröße */
+let fontSize=16;
+function fontBigger(){ fontSize+=2; result.style.fontSize=fontSize+"px"; }
+function fontSmaller(){ fontSize=Math.max(10,fontSize-2); result.style.fontSize=fontSize+"px"; }
+
+/* Drag & Drop */
+document.querySelectorAll('.draggable').forEach(el=>{
+  let down=false,ox=0,oy=0;
+  el.addEventListener('mousedown',e=>{
+    down=true; ox=e.clientX-el.offsetLeft; oy=e.clientY-el.offsetTop; el.style.cursor="grabbing";
+  });
+  document.addEventListener('mousemove',e=>{
+    if(!down) return;
+    el.style.left=(e.clientX-ox)+"px";
+    el.style.top =(e.clientY-oy)+"px";
+  });
+  document.addEventListener('mouseup',()=>{ down=false; el.style.cursor="grab"; });
+});
+
+/* 📸 Screenshot (dezente, regelkonforme Methode) */
+async function makeScreenshot(){
+  try{
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1}});
+    const track=stream.getVideoTracks()[0];
+    const ic=new ImageCapture(track);
+    const bmp=await ic.grabFrame();
+    track.stop();
+    const c=document.createElement('canvas'); c.width=bmp.width; c.height=bmp.height;
+    c.getContext('2d').drawImage(bmp,0,0);
+    const a=document.createElement('a'); a.download="scan.png"; a.href=c.toDataURL("image/png"); a.click();
+  }catch{}
+}
+</script>
+
+</body>
+</html>
+``
